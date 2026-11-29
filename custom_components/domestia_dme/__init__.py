@@ -34,6 +34,19 @@ DEFAULT_CONFIG_FILE = "config.json"
 PLATFORMS: list[str] = ["light", "switch"]
 
 
+def _resolve_config_path(hass: HomeAssistant) -> Path:
+  """Recherche config.json dans le dossier de l'intégration puis à la racine /config."""
+  module_config = Path(__file__).resolve().parent / DEFAULT_CONFIG_FILE
+  if module_config.exists():
+    return module_config
+
+  ha_root_config = Path(hass.config.path(DEFAULT_CONFIG_FILE))
+  if ha_root_config.exists():
+    return ha_root_config
+
+  return module_config
+
+
 def _load_local_config(config_path: Path) -> dict[str, Any]:
   """Charge le fichier config.json local de l'intégration."""
   if not config_path.exists():
@@ -61,7 +74,7 @@ def _load_local_config(config_path: Path) -> dict[str, Any]:
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
   """Configure l'intégration Domestia DME-LAN depuis configuration.yaml et config.json."""
-  config_path = Path(__file__).resolve().parent / DEFAULT_CONFIG_FILE
+  config_path = _resolve_config_path(hass)
   local_cfg = await hass.async_add_executor_job(_load_local_config, config_path)
   if not local_cfg:
     _LOGGER.error(
