@@ -6,7 +6,6 @@ import json
 import logging
 from pathlib import Path
 import threading
-import time
 from typing import Any, Callable, Optional, Union
 
 _LOGGER = logging.getLogger(__name__)
@@ -65,11 +64,13 @@ class ScenarioDetector:
         triggers: Optional[dict[str, dict[str, Any]]] = None,
         poll_interval: float = 1.5,
         on_scenario_detected: Optional[Callable[[str, int, bool], None]] = None,
+        on_state_changed: Optional[Callable[[set[int]], None]] = None,
     ) -> None:
         self.dme = dme
         self.triggers = triggers or {}
         self.poll_interval = max(0.5, float(poll_interval))
         self.on_scenario_detected = on_scenario_detected
+        self.on_state_changed = on_state_changed
 
         self._stop_event = threading.Event()
         self._lock = threading.Lock()
@@ -97,6 +98,8 @@ class ScenarioDetector:
             is_on = raw_val > 0
             current_states[out_id] = is_on
 
+        changed_ids: set[int] = set()
+
         with self._lock:
             # Synchronisation des états réels vers l'instance DomestiaDME
             if hasattr(self.dme, "states"):
@@ -106,66 +109,46 @@ class ScenarioDetector:
             if not self._initialized:
                 self._last_states = current_states.copy()
                 self._initialized = True
-                return
+                changed_ids = set(current_states.keys())
+            else:
+                changed_ids = {
+                    out_id
+                    for out_id, curr_val in current_states.items()
+                    if self._last_states.get(out_id) != curr_val
+                }
 
-            for scenario_name, rule in self.triggers.items():
-                out_id = rule["trigger_output"]
-                target_state = rule["trigger_state"]
+                for scenario_name, rule in self.triggers.items():
+                    out_id = rule["trigger_output"]
+                    target_state = rule["trigger_state"]
 
-                prev_state = self._last_states.get(out_id, False)
-                curr_state = current_states.get(out_id, False)
+                    prev_state = self._last_states.get(out_id, False)
+                    curr_state = current_states.get(out_id, False)
 
-                # Détection sur front (changement vers l'état attendu)
-                if curr_state == target_state and prev_state != target_state:
-                    _LOGGER.debug(
-                        "Déclenchement scénario '%s' via sortie %s -> %s",
-                        scenario_name,
-                        out_id,
-                        curr_state,
-                    )
-                    if self.on_scenario_detected:
-                        try:
-                            self.on_scenario_detected(scenario_name, out_id, curr_state)
-                        except Exception as cb_err:
-                            _LOGGER.error(
-                                "Erreur dans le callback scénario '%s' : %s",
-                                scenario_name,
-                                cb_err,
-                            )
+                    # Détection sur front (changement vers l'état attendu)
+                    if curr_state == target_state and prev_state != target_state:
+                        _LOGGER.debug(
+                            "Déclenchement scénario '%s' via sortie %s -> %s",
+                            scenario_name,
+                            out_id,
+                            curr_state,
+                        )
+                        if self.on_scenario_detected:
+                            try:
+                                self.on_scenario_detected(scenario_name, out_id, curr_state)
+                            except Exception as cb_err:
+                                _LOGGER.error(
+                                    "Erreur dans le callback scénario '%s' : %s",
+                                    scenario_name,
+                                    cb_err,
+                                )
 
-                    # Remise à zéro optionnelle de la sortie virtuelle après déclenchement
-                    if rule.get("reset_after_trigger", False) and curr_state:
-                        try:
-                            self.dme.dim_output(out_id, 0)
-                            current_states[out_id] = False
-                            if hasattr(self.dme, "states"):
-                                self.dme.states[out_id] = False
-                        except Exception as rst_err:
-                            _LOGGER.warning(
-                                "Impossible de réinitialiser la sortie virtuelle %s : %s",
-                                out_id,
-                                rst_err,
-                            )
-
-            self._last_states = current_states.copy()
-
-    def start(self) -> None:
-        """Boucle bloquante de polling (à exécuter dans un thread dédié)."""
-        _LOGGER.info(
-            "Démarrage de la surveillance DME-LAN (intervalle : %.1fs, %d scénario(s)).",
-            self.poll_interval,
-            len(self.triggers),
-        )
-        self._stop_event.clear()
-
-        while not self._stop_event.is_set():
-            frame = self._query_status_frame()
-            if frame:
-                self.process_frame(frame)
-            self._stop_event.wait(self.poll_interval)
-
-        _LOGGER.info("Surveillance DME-LAN arrêtée.")
-
-    def stop(self) -> None:
-        """Arrête proprement la boucle de surveillance."""
-        self._stop_event.set()
+                        # Remise à zéro optionnelle de la sortie virtuelle après déclenchement
+                        if rule.get("reset_after_trigger", False) and curr_state:
+                            try:
+                                self.dme.dim_output(out_id, 0)
+                                current_states[out_id] = False
+                                if hasattr(self.dme, "states"):
+                                    self.dme.states[out_id] = False
+                                changed_ids.add(out_id)
+                            except Exception as rst_err:
+                                _LOGGER

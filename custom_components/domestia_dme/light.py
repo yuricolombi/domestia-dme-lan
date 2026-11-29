@@ -1,4 +1,4 @@
-"""Plateforme Light pour Domestia DME-LAN."""
+"""Plateforme lumière pour l'intégration Domestia DME-LAN."""
 
 from __future__ import annotations
 
@@ -10,11 +10,12 @@ from homeassistant.components.light import (
     ColorMode,
     LightEntity,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 
-from .const import DOMAIN
+from . import DOMAIN, SIGNAL_STATE_UPDATED
 from .dme_lan import DomestiaDME
 
 _LOGGER = logging.getLogger(__name__)
@@ -47,7 +48,7 @@ async def async_setup_platform(
 class DomestiaLight(LightEntity):
   """Représentation d'une sortie d'éclairage Domestia DME-LAN."""
 
-  _attr_should_poll = True
+  _attr_should_poll = False
 
   def __init__(
       self, dme: DomestiaDME, output_id: int, cfg: dict[str, Any]
@@ -77,6 +78,21 @@ class DomestiaLight(LightEntity):
         self._dme.states.get(self._output_id),
     )
 
+  async def async_added_to_hass(self) -> None:
+    """Abonne l'entité aux notifications de changement d'état du DME-LAN."""
+    await super().async_added_to_hass()
+    self.async_on_remove(
+        async_dispatcher_connect(
+            self.hass, SIGNAL_STATE_UPDATED, self._handle_state_update
+        )
+    )
+
+  @callback
+  def _handle_state_update(self, changed_ids: set[int]) -> None:
+    """Met à jour l'état Home Assistant si cette sortie a changé."""
+    if self._output_id in changed_ids:
+      self.async_write_ha_state()
+
   @property
   def is_on(self) -> bool:
     return bool(self._dme.states.get(self._output_id, False))
@@ -93,8 +109,7 @@ class DomestiaLight(LightEntity):
       self._attr_brightness = brightness
       pct = max(1, round((brightness / 255) * 100))
       _LOGGER.debug(
-          "Light %s (id=%s) turn_on avec luminosité: brightness=%s -> pct=%s"
-          " (is_on=%s, raw_state=%s)",
+          "Light %s (id=%s) turn_on brightness=%s -> pct=%s%% (is_on=%s, raw_state=%s)",
           self._attr_name,
           self._output_id,
           brightness,
@@ -106,31 +121,18 @@ class DomestiaLight(LightEntity):
           self._dme.dim_output, self._output_id, pct
       )
     else:
+      pct = round((self._attr_brightness / 255) * 100) if ColorMode.BRIGHTNESS in self.supported_color_modes else 100
       _LOGGER.debug(
-          "Light %s (id=%s) turn_on simple (sans brightness): is_on=%s,"
-          " raw_state=%s, kwargs=%s",
+          "Light %s (id=%s) turn_on pct=%s%% (is_on=%s, raw_state=%s)",
           self._attr_name,
           self._output_id,
+          pct,
           current_state,
           raw_state,
-          kwargs,
       )
-      if not current_state:
-        _LOGGER.debug(
-            "Light %s (id=%s) envoi toggle_output (is_on était False)",
-            self._attr_name,
-            self._output_id,
-        )
-        await self.hass.async_add_executor_job(
-            self._dme.toggle_output, self._output_id
-        )
-      else:
-        _LOGGER.debug(
-            "Light %s (id=%s) déjà marquée ON (is_on=True), toggle_output"
-            " ignoré",
-            self._attr_name,
-            self._output_id,
-        )
+      await self.hass.async_add_executor_job(
+          self._dme.dim_output, self._output_id, pct
+      )
 
     self.async_write_ha_state()
 
@@ -145,20 +147,7 @@ class DomestiaLight(LightEntity):
         raw_state,
     )
     if current_state:
-      _LOGGER.debug(
-          "Light %s (id=%s) envoi toggle_output (is_on était True)",
-          self._attr_name,
-          self._output_id,
-      )
       await self.hass.async_add_executor_job(
-          self._dme.toggle_output, self._output_id
+          self._dme.dim_output, self._output_id, 0
       )
-    else:
-      _LOGGER.debug(
-          "Light %s (id=%s) déjà marquée OFF (is_on=False), toggle_output"
-          " ignoré",
-          self._attr_name,
-          self._output_id,
-      )
-
     self.async_write_ha_state()

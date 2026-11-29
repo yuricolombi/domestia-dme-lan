@@ -1,4 +1,4 @@
-"""Plateforme Switch pour Domestia DME-LAN."""
+"""Plateforme interrupteur pour l'intégration Domestia DME-LAN."""
 
 from __future__ import annotations
 
@@ -6,11 +6,12 @@ import logging
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 
-from .const import DOMAIN
+from . import DOMAIN, SIGNAL_STATE_UPDATED
 from .dme_lan import DomestiaDME
 
 _LOGGER = logging.getLogger(__name__)
@@ -45,7 +46,7 @@ async def async_setup_platform(
 class DomestiaSwitch(SwitchEntity):
   """Représentation d'une sortie tout-ou-rien Domestia DME-LAN."""
 
-  _attr_should_poll = True
+  _attr_should_poll = False
 
   def __init__(
       self, dme: DomestiaDME, output_id: int, cfg: dict[str, Any]
@@ -54,6 +55,21 @@ class DomestiaSwitch(SwitchEntity):
     self._output_id = output_id
     self._attr_name = cfg.get("name", f"Domestia Switch {output_id}")
     self._attr_unique_id = f"{DOMAIN}_switch_{output_id}"
+
+  async def async_added_to_hass(self) -> None:
+    """Abonne l'entité aux notifications de changement d'état du DME-LAN."""
+    await super().async_added_to_hass()
+    self.async_on_remove(
+        async_dispatcher_connect(
+            self.hass, SIGNAL_STATE_UPDATED, self._handle_state_update
+        )
+    )
+
+  @callback
+  def _handle_state_update(self, changed_ids: set[int]) -> None:
+    """Met à jour l'état Home Assistant si cette sortie a changé."""
+    if self._output_id in changed_ids:
+      self.async_write_ha_state()
 
   @property
   def is_on(self) -> bool:
