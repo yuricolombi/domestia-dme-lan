@@ -14,6 +14,26 @@ _LOGGER = logging.getLogger(__name__)
 STATUS_QUERY_FRAME = bytes.fromhex("ff 00 00 01 9c 9c 00")
 STATUS_RESPONSE_HEADER = b"\xff\x00\xc0"
 
+def start(self) -> None:
+        """Boucle bloquante de polling (à exécuter dans un thread dédié)."""
+        _LOGGER.info(
+            "Démarrage de la surveillance DME-LAN (intervalle : %.1fs, %d scénario(s)).",
+            self.poll_interval,
+            len(self.triggers),
+        )
+        self._stop_event.clear()
+
+        while not self._stop_event.is_set():
+            frame = self._query_status_frame()
+            if frame:
+                self.process_frame(frame)
+            self._stop_event.wait(self.poll_interval)
+
+        _LOGGER.info("Surveillance DME-LAN arrêtée.")
+
+    def stop(self) -> None:
+        """Arrête proprement la boucle de surveillance."""
+        self._stop_event.set()
 
 def load_scenarios_from_config(config_path: Union[str, Path]) -> dict[str, dict[str, Any]]:
     """Charge les définitions de scénarios depuis config.json."""
