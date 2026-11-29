@@ -7,7 +7,8 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers.discovery import async_load_platform
 from homeassistant.helpers.typing import ConfigType
 
@@ -100,17 +101,16 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         "config": local_cfg,
     }
 
-    # Démarrage de la boucle de détection dans un thread dédié
-    hass.async_add_executor_job(detector.start)
+    async def _start_detector(_event: Event) -> None:
+        hass.async_add_executor_job(detector.start)
 
-    async def _stop_detector(_event: Any) -> None:
+    async def _stop_detector(_event: Event) -> None:
         detector.stop()
 
-    hass.bus.async_listen_once("homeassistant_stop", _stop_detector)
+    hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _start_detector)
+    hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _stop_detector)
 
     for platform in PLATFORMS:
-        hass.async_create_task(
-            async_load_platform(hass, platform, DOMAIN, {}, config)
-        )
+        await async_load_platform(hass, platform, DOMAIN, {}, config)
 
     return True
