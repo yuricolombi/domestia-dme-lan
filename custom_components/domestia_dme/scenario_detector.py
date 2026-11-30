@@ -185,4 +185,3 @@ class ScenarioDetector:
     def stop(self) -> None:
         """Arrête proprement la boucle de surveillance."""
         self._stop_event.set()
-EOF
