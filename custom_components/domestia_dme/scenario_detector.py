@@ -39,7 +39,9 @@ def load_scenarios_from_config(config_path: Union[str, Path]) -> dict[str, dict[
             triggers[name] = {
                 "trigger_output": int(cfg["trigger_output"]),
                 "trigger_state": bool(cfg.get("trigger_state", True)),
-                "reset_after_trigger": bool(cfg.get("reset_after_trigger", False)),
+                "rearm_on_trigger": bool(
+                    cfg.get("rearm_on_trigger", cfg.get("reset_after_trigger", False))
+                ),
             }
     elif isinstance(raw_scenarios, list):
         for item in raw_scenarios:
@@ -48,7 +50,9 @@ def load_scenarios_from_config(config_path: Union[str, Path]) -> dict[str, dict[
             triggers[item["name"]] = {
                 "trigger_output": int(item["trigger_output"]),
                 "trigger_state": bool(item.get("trigger_state", True)),
-                "reset_after_trigger": bool(item.get("reset_after_trigger", False)),
+                "rearm_on_trigger": bool(
+                    item.get("rearm_on_trigger", item.get("reset_after_trigger", False))
+                ),
             }
 
     _LOGGER.info("%d scénario(s) chargé(s) depuis %s.", len(triggers), path.name)
@@ -85,6 +89,16 @@ class ScenarioDetector:
         except Exception as err:
             _LOGGER.debug("Échec de la lecture d'état DME-LAN : %s", err)
             return b""
+
+    def _apply_output_state(self, out_id: int, target_on: bool) -> None:
+        """Force la sortie out_id vers target_on (True = ON, False = OFF)."""
+        if hasattr(self.dme, "dim_output"):
+            self.dme.dim_output(out_id, 100 if target_on else 0)
+            return
+
+        current_on = bool(self.dme.states.get(out_id, False)) if hasattr(self.dme, "states") else False
+        if current_on != target_on and hasattr(self.dme, "toggle_output"):
+            self.dme.toggle_output(out_id)
 
     def process_frame(self, frame: bytes) -> None:
         """Analyse une trame de réponse ff 00 c0, met à jour les sorties et vérifie les déclencheurs."""
@@ -142,18 +156,20 @@ class ScenarioDetector:
                                     cb_err,
                                 )
 
-                        # Remise à zéro optionnelle de la sortie virtuelle après déclenchement
-                        if rule.get("reset_after_trigger", False) and curr_state:
+                        # Réarmement optionnel de la sortie vers l'état opposé
+                        if rule.get("rearm_on_trigger", False):
+                            rearm_state = not target_state
                             try:
-                                self.dme.dim_output(out_id, 0)
-                                current_states[out_id] = False
+                                self._apply_output_state(out_id, rearm_state)
+                                current_states[out_id] = rearm_state
                                 if hasattr(self.dme, "states"):
-                                    self.dme.states[out_id] = False
+                                    self.dme.states[out_id] = rearm_state
                                 changed_ids.add(out_id)
                             except Exception as rst_err:
                                 _LOGGER.warning(
-                                    "Impossible de réinitialiser la sortie virtuelle %s : %s",
+                                    "Impossible de réarmer la sortie %s vers %s : %s",
                                     out_id,
+                                    rearm_state,
                                     rst_err,
                                 )
 
