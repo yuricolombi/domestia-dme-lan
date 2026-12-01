@@ -98,23 +98,25 @@ class DomestiaLight(LightEntity):
     return bool(self._dme.states.get(self._output_id, False))
 
   async def _set_output_power(self, turn_on: bool) -> None:
-    """Envoie la commande d'allumage ou d'extinction selon le profil de la sortie."""
-    profile = self._cfg.get("dimmer_profile") or self._cfg.get("profile", "non_dimmable")
-    if profile == "non_dimmable":
-      if turn_on and hasattr(self._dme, "turn_on"):
-        await self.hass.async_add_executor_job(self._dme.turn_on, self._output_id)
-        return
-      if not turn_on and hasattr(self._dme, "turn_off"):
-        await self.hass.async_add_executor_job(self._dme.turn_off, self._output_id)
-        return
-      if hasattr(self._dme, "set_output"):
-        await self.hass.async_add_executor_job(self._dme.set_output, self._output_id, turn_on)
+      """Aligne l'état d'une sortie non dimmable via toggle_output si nécessaire."""
+      if self.is_on == turn_on:
+        _LOGGER.debug(
+            "Light %s (id=%s) déjà dans l'état cible (%s), aucune bascule envoyée",
+            self._attr_name,
+            self._output_id,
+            turn_on,
+        )
         return
 
-    await self.hass.async_add_executor_job(
-        self._dme.dim_output, self._output_id, 100 if turn_on else 0
-    )
-
+      if hasattr(self._dme, "toggle_output"):
+        await self.hass.async_add_executor_job(
+            self._dme.toggle_output, self._output_id
+        )
+      else:
+        await self.hass.async_add_executor_job(
+            self._dme.dim_output, self._output_id, 100 if turn_on else 0
+        )
+        
   async def async_turn_on(self, **kwargs: Any) -> None:
     current_state = self.is_on
     raw_state = self._dme.states.get(self._output_id)
