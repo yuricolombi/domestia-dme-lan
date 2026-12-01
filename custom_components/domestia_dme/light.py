@@ -97,7 +97,7 @@ class DomestiaLight(LightEntity):
   def is_on(self) -> bool:
     return bool(self._dme.states.get(self._output_id, False))
 
-async def _set_output_power(self, turn_on: bool) -> None:
+  async def _set_output_power(self, turn_on: bool) -> None:
     """Envoie la commande d'allumage ou d'extinction selon le profil de la sortie."""
     profile = self._cfg.get("dimmer_profile") or self._cfg.get("profile", "non_dimmable")
     if profile == "non_dimmable":
