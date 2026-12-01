@@ -35,8 +35,6 @@ async def async_setup_platform(
   entities: list[DomestiaLight] = []
 
   for out_id, cfg in sorted(dme.output_configs.items()):
-    if not cfg.get("enabled", True):
-      continue
     if cfg.get("entity_type", "light") != "light":
       continue
     entities.append(DomestiaLight(dme, out_id, cfg))

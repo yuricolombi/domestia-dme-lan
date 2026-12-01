@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
+import threading
 from typing import Any
 
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP
@@ -14,13 +15,11 @@ from homeassistant.helpers.discovery import async_load_platform
 from homeassistant.helpers.typing import ConfigType
 
 from .dme_lan import DomestiaDME
-from .scenario_detector import ScenarioDetector, load_scenarios_from_config
 
 _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "domestia_dme"
 SIGNAL_STATE_UPDATED = f"{DOMAIN}_state_updated"
-EVENT_SCENARIO_DETECTED = f"{DOMAIN}_scenario_detected"
 
 CONF_CONTROLLER = "controller"
 CONF_HOST = "host"
@@ -92,34 +91,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return False
 
   port = int(ctrl.get(CONF_PORT, DEFAULT_PORT))
-  poll_interval = float(ctrl.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL))
+  poll_interval = max(
+      0.5, float(ctrl.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL))
+  )
   outputs = local_cfg.get("outputs", [])
 
   dme = DomestiaDME(ip=host, tcp_port=port, outputs=outputs)
-
-  triggers = await hass.async_add_executor_job(
-      load_scenarios_from_config, config_path
-  )
-
-  def _on_scenario_detected(
-      scenario_name: str, output_id: int, state: bool
-  ) -> None:
-    """Relaye les scénarios détectés vers le bus d'événements Home Assistant."""
-    _LOGGER.info(
-        "Événement scénario '%s' (sortie %s -> %s)",
-        scenario_name,
-        output_id,
-        "ON" if state else "OFF",
-    )
-    hass.loop.call_soon_threadsafe(
-        hass.bus.async_fire,
-        EVENT_SCENARIO_DETECTED,
-        {
-            "scenario": scenario_name,
-            "output_id": output_id,
-            "state": state,
-        },
-    )
 
   def _on_state_changed(changed_ids: set[int]) -> None:
     """Notifie les entités Home Assistant lorsqu'une ou plusieurs sorties changent."""
@@ -127,28 +104,59 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         async_dispatcher_send, hass, SIGNAL_STATE_UPDATED, changed_ids
     )
 
-  detector = ScenarioDetector(
-      dme,
-      triggers=triggers,
-      poll_interval=poll_interval,
-      on_scenario_detected=_on_scenario_detected,
-      on_state_changed=_on_state_changed,
+  stop_event = threading.Event()
+  last_states: dict[int, Any] = dict(getattr(dme, "states", {}))
+
+  def _poll_loop() -> None:
+    """Interroge périodiquement le DME-LAN et signale les changements d'état."""
+    _LOGGER.info(
+        "Démarrage de la surveillance DME-LAN (intervalle : %.1fs).",
+        poll_interval,
+    )
+    while not stop_event.is_set():
+      try:
+        if hasattr(dme, "poll_states"):
+          dme.poll_states()
+        elif hasattr(dme, "refresh_states"):
+          dme.refresh_states()
+
+        current_states = dict(getattr(dme, "states", {}))
+        changed_ids = {
+            out_id
+            for out_id, val in current_states.items()
+            if last_states.get(out_id) != val
+        }
+        if changed_ids:
+          last_states.update({k: current_states[k] for k in changed_ids})
+          _on_state_changed(changed_ids)
+      except Exception as err:
+        _LOGGER.debug("Erreur lors du sondage DME-LAN : %s", err)
+
+      stop_event.wait(poll_interval)
+
+    _LOGGER.info("Surveillance DME-LAN arrêtée.")
+
+  poll_thread = threading.Thread(
+      target=_poll_loop, name=f"{DOMAIN}_poll", daemon=True
   )
 
   hass.data[DOMAIN] = {
       "dme": dme,
-      "detector": detector,
       "config": local_cfg,
+      "stop_event": stop_event,
   }
 
-  async def _start_detector(_event: Event) -> None:
-    hass.async_add_executor_job(detector.start)
+  async def _start_polling(_event: Event) -> None:
+    if not poll_thread.is_alive():
+      poll_thread.start()
 
-  async def _stop_detector(_event: Event) -> None:
-    detector.stop()
+  async def _stop_polling(_event: Event) -> None:
+    stop_event.set()
+    if poll_thread.is_alive():
+      await hass.async_add_executor_job(poll_thread.join, 2.0)
 
-  hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _start_detector)
-  hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _stop_detector)
+  hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _start_polling)
+  hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _stop_polling)
 
   for platform in PLATFORMS:
     await async_load_platform(hass, platform, DOMAIN, {}, config)

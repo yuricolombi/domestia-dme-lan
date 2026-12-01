@@ -23,7 +23,7 @@ async def async_setup_platform(
     async_add_entities: AddEntitiesCallback,
     discovery_info: DiscoveryInfoType | None = None,
 ) -> None:
-  """Crée les entités interrupteur à partir des sorties actives de config.json."""
+  """Crée les entités interrupteur à partir des sorties switch/virtual de config.json."""
   if discovery_info is None:
     return
 
@@ -31,9 +31,8 @@ async def async_setup_platform(
   entities: list[DomestiaSwitch] = []
 
   for out_id, cfg in sorted(dme.output_configs.items()):
-    if not cfg.get("enabled", True):
-      continue
-    if cfg.get("entity_type") != "switch":
+    entity_type = cfg.get("entity_type")
+    if entity_type not in ("switch", "virtual"):
       continue
     entities.append(DomestiaSwitch(dme, out_id, cfg))
 
@@ -44,7 +43,7 @@ async def async_setup_platform(
 
 
 class DomestiaSwitch(SwitchEntity):
-  """Représentation d'une sortie tout-ou-rien Domestia DME-LAN."""
+  """Représentation d'une sortie tout-ou-rien ou virtuelle Domestia DME-LAN."""
 
   _attr_should_poll = False
 
@@ -53,8 +52,17 @@ class DomestiaSwitch(SwitchEntity):
   ) -> None:
     self._dme = dme
     self._output_id = output_id
+    self._is_virtual = cfg.get("entity_type") == "virtual" or bool(
+        cfg.get("virtual", False)
+    )
+
     self._attr_name = cfg.get("name", f"Domestia Switch {output_id}")
     self._attr_unique_id = f"{DOMAIN}_switch_{output_id}"
+
+    # Aucune pièce associée pour les interrupteurs virtuels
+    if self._is_virtual:
+      self._attr_icon = "mdi:gesture-tap-button"
+      self._attr_extra_state_attributes = {"virtual": True}
 
   async def async_added_to_hass(self) -> None:
     """Abonne l'entité aux notifications de changement d'état du DME-LAN."""
