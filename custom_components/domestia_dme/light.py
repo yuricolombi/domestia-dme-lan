@@ -97,6 +97,24 @@ class DomestiaLight(LightEntity):
   def is_on(self) -> bool:
     return bool(self._dme.states.get(self._output_id, False))
 
+async def _set_output_power(self, turn_on: bool) -> None:
+    """Envoie la commande d'allumage ou d'extinction selon le profil de la sortie."""
+    profile = self._cfg.get("dimmer_profile") or self._cfg.get("profile", "non_dimmable")
+    if profile == "non_dimmable":
+      if turn_on and hasattr(self._dme, "turn_on"):
+        await self.hass.async_add_executor_job(self._dme.turn_on, self._output_id)
+        return
+      if not turn_on and hasattr(self._dme, "turn_off"):
+        await self.hass.async_add_executor_job(self._dme.turn_off, self._output_id)
+        return
+      if hasattr(self._dme, "set_output"):
+        await self.hass.async_add_executor_job(self._dme.set_output, self._output_id, turn_on)
+        return
+
+    await self.hass.async_add_executor_job(
+        self._dme.dim_output, self._output_id, 100 if turn_on else 0
+    )
+
   async def async_turn_on(self, **kwargs: Any) -> None:
     current_state = self.is_on
     raw_state = self._dme.states.get(self._output_id)
@@ -120,8 +138,8 @@ class DomestiaLight(LightEntity):
       await self.hass.async_add_executor_job(
           self._dme.dim_output, self._output_id, pct
       )
-    else:
-      pct = round((self._attr_brightness / 255) * 100) if ColorMode.BRIGHTNESS in self.supported_color_modes else 100
+    elif ColorMode.BRIGHTNESS in self.supported_color_modes:
+      pct = round((self._attr_brightness / 255) * 100)
       _LOGGER.debug(
           "Light %s (id=%s) turn_on pct=%s%% (is_on=%s, raw_state=%s)",
           self._attr_name,
@@ -133,6 +151,15 @@ class DomestiaLight(LightEntity):
       await self.hass.async_add_executor_job(
           self._dme.dim_output, self._output_id, pct
       )
+    else:
+      _LOGGER.debug(
+          "Light %s (id=%s) turn_on non_dimmable (is_on=%s, raw_state=%s)",
+          self._attr_name,
+          self._output_id,
+          current_state,
+          raw_state,
+      )
+      await self._set_output_power(True)
 
     self.async_write_ha_state()
 
@@ -146,8 +173,5 @@ class DomestiaLight(LightEntity):
         current_state,
         raw_state,
     )
-    if current_state:
-      await self.hass.async_add_executor_job(
-          self._dme.dim_output, self._output_id, 0
-      )
+    await self._set_output_power(False)
     self.async_write_ha_state()
