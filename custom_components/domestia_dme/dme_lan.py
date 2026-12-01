@@ -174,3 +174,18 @@ class DomestiaDME:
     )
 
     self._send_raw_command(0x03, [0x10, output_id, internal_level])
+
+  def poll_states(self) -> None:
+      """Interroge le DME-LAN pour synchroniser l'état des sorties configurées."""
+      raw = self._send_raw_command(0x01, [0x3C])
+      if not raw:
+        return
+
+      _LOGGER.debug("Réponse brute DME-LAN (0x01 0x3C) : %s", raw.hex())
+
+      # Décodage de base : chaque octet non nul après l'en-tête correspond à un index de sortie
+      # Si votre DME-LAN renvoie un masque de bits ou un autre offset, adaptez l'indexation ici.
+      payload = raw[4:-1] if len(raw) > 5 else raw
+      for idx, val in enumerate(payload, start=1):
+        if idx in self.output_configs:
+          self.states[idx] = bool(val != 0)    
