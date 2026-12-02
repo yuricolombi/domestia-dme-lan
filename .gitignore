@@ -1,5 +1,7 @@
 config.json
-__pycache__/
+custom_components/domestia_dme/config.json
 *.pyc
+__pycache__/
 .DS_Store
 domestia_outputs.json
+scripts/

@@ -1,0 +1,44 @@
+{
+  "controller": {
+    "host": "<DME-LAN IP address>",
+    "port": 52001,
+    "scan_interval": 30
+  },
+  "outputs": [
+    {
+      "id": 1,
+      "name": "Spots bathroom",
+      "area": "Bathroom",
+      "entity_type": "light",
+      "dimmer_profile": "non_dimmable"
+    },
+    {
+      "id": 4,
+      "name": "Outlet kitchen",
+      "area": "Kitchen",
+      "entity_type": "switch"
+    },
+    {
+      "id": 19,
+      "name": "Bedside lamp right",
+      "area": "Bedroom",
+      "entity_type": "light",
+      "dimmer_profile": "hysteresis",
+      "min_on": 11,
+      "min_dim": 9
+    },
+    {
+      "id": 20,
+      "name": "Living room lighting",
+      "area": "Living room",
+      "entity_type": "light",
+      "dimmer_profile": "standard"
+    },
+    {
+      "id": 50,
+      "name": "Virtual Switch 1",
+      "area": "Home",
+      "entity_type": "virtual"
+    }
+  ]
+}

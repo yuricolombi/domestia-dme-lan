@@ -1,8 +1,23 @@
+"""Client TCP Domestia DME-LAN conforme à la documentation officielle."""
+
+from __future__ import annotations
+
 import json
 import logging
 from pathlib import Path
 import socket
-from typing import Any, Dict, List, Optional, Union
+from typing import Any
+
+from .const import (
+    CMD_ATCDIM,
+    CMD_ATRLOFF,
+    CMD_ATRLON,
+    CMD_ATRRELAIS,
+    CMD_ATTRL,
+    DEFAULT_HOST,
+    DEFAULT_PORT,
+    DOMESTIA_MAX_DIM,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -12,180 +27,218 @@ class DomestiaDME:
 
   def __init__(
       self,
-      ip: str = "192.168.1.100",
-      tcp_port: int = 52001,
-      status_port: int = 55001,
-      config_file: Optional[Union[str, Path]] = None,
-      outputs: Optional[List[Dict[str, Any]]] = None,
-  ):
+      ip: str = DEFAULT_HOST,
+      tcp_port: int = DEFAULT_PORT,
+      config_file: str | Path | None = None,
+      outputs: list[dict[str, Any]] | None = None,
+  ) -> None:
     self.ip = ip
-    self.tcp_port = tcp_port
-    self.status_port = status_port
-    self.output_configs: Dict[int, Dict[str, Any]] = {}
-    self.states: Dict[int, bool] = {}
-    self.apartment_occupied = True  # Présence par défaut
+    self.tcp_port = int(tcp_port)
+    self.output_configs: dict[int, dict[str, Any]] = {}
+    # Valeur brute Domestia (0..64) par ID de sortie
+    self.levels: dict[int, int] = {}
+    self.states: dict[int, bool] = {}
 
     if outputs is not None:
       self.load_outputs(outputs)
     elif config_file is not None:
       self.load_config(config_file)
 
-  def load_outputs(self, items: List[Dict[str, Any]]) -> None:
-    """Charge la configuration des sorties depuis une liste de dictionnaires."""
+  def load_outputs(self, items: list[dict[str, Any]]) -> None:
+    """Charge la configuration des sorties (light, switch, virtual)."""
+    self.output_configs.clear()
     for item in items:
       output_id = int(item["id"])
-      profile = item.get("dimmer_profile") or item.get("profile", "non_dimmable")
-      self.output_configs[output_id] = {
+      entity_type = item.get("entity_type", "light")
+      if entity_type not in ("light", "switch", "virtual"):
+        _LOGGER.warning(
+            "Type d'entité ignoré pour la sortie %s : %s",
+            output_id,
+            entity_type,
+        )
+        continue
+
+      cfg: dict[str, Any] = {
+          "id": output_id,
           "name": item.get("name", f"Output {output_id}"),
           "area": item.get("area"),
-          "entity_type": item.get("entity_type", "light"),
-          "profile": profile,
-          "enabled": item.get("enabled", True),
-          "permanent_light": item.get("permanent_light", False),
-          "min_on": item.get("min_on", 11),
-          "min_dim": item.get("min_dim", 9),
+          "entity_type": entity_type,
       }
+
+      if entity_type == "light":
+        profile = item.get("dimmer_profile") or item.get(
+            "profile", "non_dimmable"
+        )
+        cfg["dimmer_profile"] = profile
+        cfg["min_on"] = int(item.get("min_on", 11))
+        cfg["min_dim"] = int(item.get("min_dim", 9))
+
+      self.output_configs[output_id] = cfg
+      self.levels.setdefault(output_id, 0)
+      self.states.setdefault(output_id, False)
+
     _LOGGER.info(
         "Configuration chargée : %d sorties configurées.",
         len(self.output_configs),
     )
 
-  def load_config(self, filepath: Union[str, Path]) -> None:
-    """Charge la configuration depuis config.json (ou un ancien tableau JSON)."""
+  def load_config(self, filepath: str | Path) -> None:
+    """Charge la configuration depuis config.json."""
     try:
-      with open(filepath, "r", encoding="utf-8") as f:
+      with Path(filepath).open("r", encoding="utf-8") as f:
         data = json.load(f)
 
       if isinstance(data, dict):
         ctrl = data.get("controller", {})
-        if "host" in ctrl and self.ip == "192.168.1.100":
-          self.ip = ctrl["host"]
-        if "port" in ctrl and self.tcp_port == 52001:
-          self.tcp_port = int(ctrl["port"])
+        if isinstance(ctrl, dict):
+          if "host" in ctrl:
+            self.ip = str(ctrl["host"])
+          if "port" in ctrl:
+            self.tcp_port = int(ctrl["port"])
         items = data.get("outputs", [])
       elif isinstance(data, list):
         items = data
       else:
-        raise ValueError("Format JSON non reconnu (dict ou list attendu).")
+        raise ValueError("Format JSON non reconnu.")
 
       self.load_outputs(items)
-    except Exception as e:
+    except Exception as err:
       _LOGGER.error(
-          "Impossible de charger le fichier de configuration (%s) : %s",
-          filepath,
-          e,
+          "Impossible de charger la configuration (%s) : %s", filepath, err
       )
 
-  def set_presence(self, occupied: bool) -> None:
-    """Gère le mode présence/absence pour les éclairages permanents."""
-    self.apartment_occupied = occupied
-    if not occupied:
-      _LOGGER.info("Appartement vacant : extinction des veilleuses permanentes.")
-      for out_id, cfg in self.output_configs.items():
-        if cfg.get("permanent_light", False):
-          self._send_raw_command(0x03, [0x10, out_id, 0])
-    else:
-      _LOGGER.info("Appartement occupé : rallumage des veilleuses permanentes.")
-      for out_id, cfg in self.output_configs.items():
-        if cfg.get("permanent_light", False):
-          self._send_raw_command(0x03, [0x10, out_id, 64])
+  @staticmethod
+  def _calculate_crc(frame_without_crc: list[int]) -> int:
+    """CRC = somme de tous les octets à partir de l'index 4 (& 0xFF)."""
+    return sum(frame_without_crc[4:]) & 0xFF
 
-  def _calculate_checksum(self, data: list) -> int:
-    return sum(data) % 256
+  def _build_frame(self, cmd_code: int, params: list[int]) -> bytes:
+    """Construit une trame FF 00 <lg_hi> <lg_lo> <cmd> <params...> <CRC>."""
+    data_len = 1 + len(params)
+    frame = [
+        0xFF,
+        0x00,
+        (data_len >> 8) & 0xFF,
+        data_len & 0xFF,
+        cmd_code & 0xFF,
+        *[p & 0xFF for p in params],
+    ]
+    frame.append(self._calculate_crc(frame))
+    return bytes(frame)
 
-  def _build_frame(self, command: int, data: list) -> bytes:
-    header = b"\xff\x00\x00"
-    chk = self._calculate_checksum(data)
-    return header + bytes([command] + data + [chk])
-
-  def _send_raw_command(self, command: int, data: list) -> bytes:
-    payload = self._build_frame(command, data)
+  def _send_frame(self, frame: bytes) -> bytes:
+    """Envoie une trame brute sur le port TCP et lit la réponse."""
     try:
-      with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.settimeout(3.0)
-        s.connect((self.ip, self.tcp_port))
-        s.sendall(payload)
-        return s.recv(1024)
-    except Exception as e:
-      _LOGGER.error("Connexion TCP échouée (%s:%s) : %s", self.ip, self.tcp_port, e)
+      with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.settimeout(3.0)
+        sock.connect((self.ip, self.tcp_port))
+        sock.sendall(frame)
+        return sock.recv(1024)
+    except Exception as err:
+      _LOGGER.error(
+          "Erreur TCP vers %s:%s : %s", self.ip, self.tcp_port, err
+      )
       return b""
 
   def toggle_output(self, output_id: int) -> None:
-    """Bascule l'état d'une sortie."""
-    self._send_raw_command(0x02, [0x0D, output_id])
-    self.states[output_id] = not self.states.get(output_id, False)
+    """ATTRL (13 / 0x0D) : bascule une sortie (1-192) ou un groupe (193-254)."""
+    frame = self._build_frame(CMD_ATTRL, [output_id])
+    resp = self._send_frame(frame)
+    _LOGGER.debug(
+        "ATTRL sortie %s -> tx=%s rx=%s", output_id, frame.hex(), resp.hex()
+    )
+    new_on = not self.states.get(output_id, False)
+    self.states[output_id] = new_on
+    self.levels[output_id] = DOMESTIA_MAX_DIM if new_on else 0
+
+  def set_output_on(self, output_id: int) -> None:
+    """ATRLON (14 / 0x0E) : active une sortie ou un groupe."""
+    frame = self._build_frame(CMD_ATRLON, [output_id])
+    resp = self._send_frame(frame)
+    _LOGGER.debug(
+        "ATRLON sortie %s -> tx=%s rx=%s", output_id, frame.hex(), resp.hex()
+    )
+    self.states[output_id] = True
+    if self.levels.get(output_id, 0) == 0:
+      self.levels[output_id] = DOMESTIA_MAX_DIM
+
+  def set_output_off(self, output_id: int) -> None:
+    """ATRLOFF (15 / 0x0F) : désactive une sortie ou un groupe."""
+    frame = self._build_frame(CMD_ATRLOFF, [output_id])
+    resp = self._send_frame(frame)
+    _LOGGER.debug(
+        "ATRLOFF sortie %s -> tx=%s rx=%s", output_id, frame.hex(), resp.hex()
+    )
+    self.states[output_id] = False
+    self.levels[output_id] = 0
 
   def dim_output(self, output_id: int, percentage: int) -> None:
-    """Règle l'intensité selon le profil (standard, hysteresis, switch/non_dimmable)."""
-    config = self.output_configs.get(
-        output_id, {"name": f"Output {output_id}", "profile": "non_dimmable", "permanent_light": False}
-    )
-
-    # Protection des éclairages permanents
-    if (
-        config.get("permanent_light", False)
-        and percentage == 0
-        and self.apartment_occupied
-    ):
-      _LOGGER.info("Protection : La sortie '%s' reste allumée.", config["name"])
+    """ATCDIM (16 / 0x10) : commande un dimmer (valeur Domestia 0..64)."""
+    cfg = self.output_configs.get(output_id)
+    if cfg is not None and cfg.get("entity_type") != "light":
+      _LOGGER.warning(
+          "Sortie %s de type '%s' : ATCDIM ignoré.",
+          output_id,
+          cfg.get("entity_type"),
+      )
       return
 
-    percentage = max(0, min(100, percentage))
-    profile = config["profile"]
+    profile = (cfg or {}).get("dimmer_profile", "non_dimmable")
+    if profile not in ("standard", "hysteresis"):
+      _LOGGER.warning(
+          "Sortie %s non gradable (profil=%s) : ATCDIM ignoré.",
+          output_id,
+          profile,
+      )
+      return
 
-    if profile in ("switch", "non_dimmable"):
-      internal_level = 64 if percentage > 0 else 0
+    pct = max(0, min(100, int(percentage)))
 
+    if pct == 0:
+      level = 0
     elif profile == "hysteresis":
-      min_on = config.get("min_on", 11)
-      min_dim = config.get("min_dim", 9)
+      min_on = (cfg or {}).get("min_on", 11)
+      min_dim = (cfg or {}).get("min_dim", 9)
       is_on = self.states.get(output_id, False)
-
-      if percentage == 0:
-        internal_level = 0
+      active_min = min_dim if is_on else min_on
+      target_pct = max(pct, active_min)
+      min_level = round((active_min * DOMESTIA_MAX_DIM) / 100)
+      if target_pct >= 100:
+        level = DOMESTIA_MAX_DIM
       else:
-        active_min = min_dim if is_on else min_on
-        target_pct = max(percentage, active_min)
-
-        min_internal = round((active_min * 64) / 100)
-        if target_pct >= 100:
-          internal_level = 64
-        else:
-          ratio = (target_pct - active_min) / (100 - active_min)
-          internal_level = round(min_internal + ratio * (64 - min_internal))
-
-        internal_level = max(min_internal, min(64, internal_level))
-
+        ratio = (target_pct - active_min) / max(1, (100 - active_min))
+        level = round(min_level + ratio * (DOMESTIA_MAX_DIM - min_level))
+      level = max(min_level, min(DOMESTIA_MAX_DIM, level))
     else:  # standard
-      if percentage == 0:
-        internal_level = 0
-      else:
-        internal_level = round((percentage * 64) / 100)
-        internal_level = max(1, min(64, internal_level))
+      level = round((pct * DOMESTIA_MAX_DIM) / 100)
+      level = max(1, min(DOMESTIA_MAX_DIM, level))
 
-    self.states[output_id] = internal_level > 0
-
+    frame = self._build_frame(CMD_ATCDIM, [output_id, level])
+    resp = self._send_frame(frame)
     _LOGGER.debug(
-        "Sortie %s (%s) -> %s%% calculé en niveau matériel: %s/64",
+        "ATCDIM sortie %s pct=%s%% level=%s/64 -> tx=%s rx=%s",
         output_id,
-        config["name"],
-        percentage,
-        internal_level,
+        pct,
+        level,
+        frame.hex(),
+        resp.hex(),
     )
-
-    self._send_raw_command(0x03, [0x10, output_id, internal_level])
+    self.levels[output_id] = level
+    self.states[output_id] = level > 0
 
   def poll_states(self) -> None:
-      """Interroge le DME-LAN pour synchroniser l'état des sorties configurées."""
-      raw = self._send_raw_command(0x01, [0x3C])
-      if not raw:
-        return
+    """ATRRELAIS (60 / 0x3C) : lit l'état des sorties (valeurs 0..64)."""
+    frame = self._build_frame(CMD_ATRRELAIS, [])
+    raw = self._send_frame(frame)
+    if not raw or len(raw) < 4:
+      return
 
-      _LOGGER.debug("Réponse brute DME-LAN (0x01 0x3C) : %s", raw.hex())
+    _LOGGER.debug("ATRRELAIS rx=%s", raw.hex())
 
-      # Décodage de base : chaque octet non nul après l'en-tête correspond à un index de sortie
-      # Si votre DME-LAN renvoie un masque de bits ou un autre offset, adaptez l'indexation ici.
-      payload = raw[4:-1] if len(raw) > 5 else raw
-      for idx, val in enumerate(payload, start=1):
-        if idx in self.output_configs:
-          self.states[idx] = bool(val != 0)    
+    # Sur la trame reçue (195 octets), la sortie N (1-based) est située à raw[N + 2].
+    for out_id in self.output_configs:
+      raw_idx = out_id + 2
+      if 0 <= raw_idx < len(raw):
+        val = max(0, min(DOMESTIA_MAX_DIM, int(raw[raw_idx])))
+        self.levels[out_id] = val
+        self.states[out_id] = val > 0
