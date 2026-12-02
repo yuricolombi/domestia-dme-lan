@@ -28,5 +28,5 @@ Some dimmable loads and dimmer channels require a higher minimum level to reliab
    git clone [https://github.com/](https://github.com/)<your-username>/<your-repo>.git
 2. Copy custom_components/domestia_dme into your Home Assistant config/custom_components/ directory:
    <config>/custom_components/domestia_dme/
-3. Create a config.json based on config.example.json and copy it to custom_components/domestia_dme/config.json inside Home Assistant. Use Home Manager to check the output numbers if needed.
+3. Create a domestia_dme.json based on config.example.json and copy it to homeassistant/domestia_dme.json inside Home Assistant. Use Home Manager to check the output numbers if needed.
 4. Add a domestia_dme: entry to your configuration.yaml, then verify your configuration and restart Home Assistant.

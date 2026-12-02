@@ -30,23 +30,28 @@ from .dme_lan import DomestiaDME
 
 _LOGGER = logging.getLogger(__name__)
 SIGNAL_STATE_UPDATED = f"{DOMAIN}_state_updated"
+FALLBACK_CONFIG_FILENAME = f"{DOMAIN}.json"
 
 
 def _resolve_config_path(hass: HomeAssistant) -> Path:
-  """Recherche config.json dans le dossier de l'intégration puis dans /config."""
+  """Recherche la config dans l'intégration, puis domestia_dme.json ou config.json à la racine."""
   module_config = Path(__file__).resolve().parent / DEFAULT_CONFIG_FILE
   if module_config.exists():
     return module_config
+
+  ha_domain_config = Path(hass.config.path(FALLBACK_CONFIG_FILENAME))
+  if ha_domain_config.exists():
+    return ha_domain_config
 
   ha_root_config = Path(hass.config.path(DEFAULT_CONFIG_FILE))
   if ha_root_config.exists():
     return ha_root_config
 
-  return module_config
+  return ha_domain_config
 
 
 def _load_local_config(config_path: Path) -> dict[str, Any]:
-  """Charge le fichier config.json local de l'intégration."""
+  """Charge le fichier de configuration JSON de l'intégration."""
   if not config_path.exists():
     _LOGGER.error("Fichier de configuration introuvable : %s", config_path)
     return {}
@@ -68,11 +73,14 @@ def _load_local_config(config_path: Path) -> dict[str, Any]:
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-  """Configure l'intégration Domestia DME-LAN depuis config.json."""
+  """Configure l'intégration Domestia DME-LAN depuis le fichier JSON."""
   config_path = _resolve_config_path(hass)
   local_cfg = await hass.async_add_executor_job(_load_local_config, config_path)
   if not local_cfg:
-    _LOGGER.error("Démarrage de %s impossible sans config.json valide.", DOMAIN)
+    _LOGGER.error(
+        "Démarrage de %s impossible sans fichier de configuration valide.",
+        DOMAIN,
+    )
     return False
 
   ctrl = local_cfg.get(CONF_CONTROLLER, {})
