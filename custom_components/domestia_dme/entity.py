@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import logging
 from typing import Any
 
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import Entity
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.typing import DiscoveryInfoType
 
 from . import DOMAIN, SIGNAL_STATE_UPDATED
 from .dme_lan import DomestiaDME
@@ -81,3 +84,26 @@ class DomestiaToggleEntity(Entity):
         self._dme.toggle_output, self._output_id
     )
     self.async_write_ha_state()
+
+
+async def async_setup_domestia_platform(
+    hass: HomeAssistant,
+    async_add_entities: AddEntitiesCallback,
+    discovery_info: DiscoveryInfoType | None,
+    entity_cls: type[DomestiaToggleEntity],
+    predicate: Callable[[dict[str, Any]], bool],
+    label: str,
+) -> None:
+  """Factorise async_setup_platform pour les plateformes toggle Domestia."""
+  if discovery_info is None:
+    return
+
+  dme: DomestiaDME = hass.data[DOMAIN]["dme"]
+  entities = [
+      entity_cls(dme, out_id, cfg)
+      for out_id, cfg in sorted(dme.output_configs.items())
+      if predicate(cfg)
+  ]
+
+  _LOGGER.debug("Domestia %s créées : %s", label, [e.unique_id for e in entities])
+  async_add_entities(entities)

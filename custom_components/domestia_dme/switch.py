@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
@@ -10,11 +9,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 
-from . import DOMAIN
 from .dme_lan import DomestiaDME
-from .entity import DomestiaToggleEntity
-
-_LOGGER = logging.getLogger(__name__)
+from .entity import DomestiaToggleEntity, async_setup_domestia_platform
 
 
 async def async_setup_platform(
@@ -24,18 +20,14 @@ async def async_setup_platform(
     discovery_info: DiscoveryInfoType | None = None,
 ) -> None:
   """Crée les entités switch à partir des sorties switch et virtual."""
-  if discovery_info is None:
-    return
-
-  dme: DomestiaDME = hass.data[DOMAIN]["dme"]
-  entities = [
-      DomestiaSwitch(dme, out_id, cfg)
-      for out_id, cfg in sorted(dme.output_configs.items())
-      if cfg.get("entity_type") in ("switch", "virtual")
-  ]
-
-  _LOGGER.debug("Domestia switches créés : %s", [e.unique_id for e in entities])
-  async_add_entities(entities)
+  await async_setup_domestia_platform(
+      hass=hass,
+      async_add_entities=async_add_entities,
+      discovery_info=discovery_info,
+      entity_cls=DomestiaSwitch,
+      predicate=lambda cfg: cfg.get("entity_type") in ("switch", "virtual"),
+      label="switches",
+  )
 
 
 class DomestiaSwitch(DomestiaToggleEntity, SwitchEntity):
