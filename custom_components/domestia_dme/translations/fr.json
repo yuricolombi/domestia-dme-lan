@@ -1,0 +1,15 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Domestia DME-LAN",
+        "description": "L'adresse du contrôleur et les sorties sont lues dans domestia_dme.json, dans le dossier de configuration de Home Assistant. Valider pour créer l'intégration."
+      }
+    },
+    "abort": {
+      "already_configured": "Domestia DME-LAN est déjà configuré.",
+      "single_instance_allowed": "Domestia DME-LAN est déjà configuré.",
+      "no_config_file": "domestia_dme.json est introuvable dans le dossier de configuration de Home Assistant."
+    }
+  }
+}

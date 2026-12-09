@@ -1,12 +1,16 @@
 {
   "domain": "domestia_dme",
   "name": "Domestia DME-LAN",
-  "codeowners": ["@yuricolombi"],
-  "config_flow": false,
+  "codeowners": [
+    "@yuricolombi"
+  ],
+  "config_flow": true,
   "dependencies": [],
   "documentation": "https://github.com/yuricolombi/domestia-dme-lan",
+  "integration_type": "hub",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/yuricolombi/domestia-dme-lan/issues",
   "requirements": [],
-  "version": "0.1.2"
+  "single_config_entry": true,
+  "version": "0.3.0"
 }

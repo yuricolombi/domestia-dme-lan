@@ -5,4 +5,4 @@ custom_components/domestia_dme/domestia_dme.json
 __pycache__/
 .DS_Store
 domestia_outputs.json
-scripts/
+domestia_dme.json

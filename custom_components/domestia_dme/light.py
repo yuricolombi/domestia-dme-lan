@@ -5,26 +5,25 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.light import ATTR_BRIGHTNESS, ColorMode, LightEntity
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 
-from .const import DOMESTIA_MAX_DIM
+from .const import DIMMABLE_PROFILES, DOMESTIA_MAX_DIM
 from .dme_lan import DomestiaDME
 from .entity import DomestiaToggleEntity, async_setup_domestia_platform
 
 
-async def async_setup_platform(
+async def async_setup_entry(
     hass: HomeAssistant,
-    config: ConfigType,
+    entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
-    discovery_info: DiscoveryInfoType | None = None,
 ) -> None:
-  """Crée les entités light à partir des sorties de type light."""
+  """Crée les entités à partir des sorties de l'entrée de configuration."""
   await async_setup_domestia_platform(
       hass=hass,
+      entry=entry,
       async_add_entities=async_add_entities,
-      discovery_info=discovery_info,
       entity_cls=DomestiaLight,
       predicate=lambda cfg: cfg.get("entity_type") == "light",
       label="lights",
@@ -44,9 +43,7 @@ class DomestiaLight(DomestiaToggleEntity, LightEntity):
         platform_prefix="light",
         default_name_prefix="Domestia Light",
     )
-    profile = cfg.get("dimmer_profile", "non_dimmable")
-    self._is_dimmable = profile in ("standard", "hysteresis")
-    self._last_brightness = 255
+    self._is_dimmable = cfg.get("dimmer_profile", "non_dimmable") in DIMMABLE_PROFILES
 
     if self._is_dimmable:
       self._attr_color_mode = ColorMode.BRIGHTNESS
@@ -57,29 +54,19 @@ class DomestiaLight(DomestiaToggleEntity, LightEntity):
 
   @property
   def brightness(self) -> int | None:
+    """Luminosité 0..255 lue sur le contrôleur (None si éteinte ou non gradable)."""
     if not self._is_dimmable:
       return None
-    raw_level = self._dme.levels.get(self._output_id, 0)
-    if raw_level <= 0:
-      return 0 if not self.is_on else self._last_brightness
-    clamped = max(0, min(DOMESTIA_MAX_DIM, int(raw_level)))
-    val = round((clamped / DOMESTIA_MAX_DIM) * 255)
-    self._last_brightness = max(1, val)
-    return val
+    level = self._dme.levels.get(self._output_id, 0)
+    if level <= 0:
+      return None
+    return max(1, round((min(level, DOMESTIA_MAX_DIM) / DOMESTIA_MAX_DIM) * 255))
 
   async def async_turn_on(self, **kwargs: Any) -> None:
-    if not self._is_dimmable:
-      await self._async_set_binary_state(True)
-      return
-
-    if ATTR_BRIGHTNESS in kwargs:
+    if self._is_dimmable and ATTR_BRIGHTNESS in kwargs:
       ha_brightness = max(1, min(255, int(kwargs[ATTR_BRIGHTNESS])))
-      self._last_brightness = ha_brightness
       pct = max(1, round((ha_brightness / 255) * 100))
-    else:
-      pct = max(1, round((self._last_brightness / 255) * 100))
-
-    await self.hass.async_add_executor_job(
-        self._dme.dim_output, self._output_id, pct
-    )
-    self.async_write_ha_state()
+      await self._async_run(lambda out_id: self._dme.dim_output(out_id, pct))
+      return
+    # Sans luminosité demandée : le contrôleur reprend la dernière valeur du dimmer.
+    await self._async_run(self._dme.set_output_on)

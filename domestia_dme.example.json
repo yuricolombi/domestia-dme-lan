@@ -1,26 +1,31 @@
 {
   "controller": {
-    "host": "<DME-LAN IP address>",
+    "host": "XXX.XXX.XXX.XXX",
     "port": 52001,
-    "scan_interval": 30
+    "poll_interval": 0.3
   },
   "outputs": [
     {
       "id": 1,
-      "name": "Spots bathroom",
-      "area": "Bathroom",
+      "name": "Living room spots",
+      "area": "Living room",
       "entity_type": "light",
       "dimmer_profile": "non_dimmable"
     },
     {
       "id": 4,
-      "name": "Outlet kitchen",
-      "area": "Kitchen",
+      "name": "Desk outlet",
+      "area": "Office",
       "entity_type": "switch"
     },
     {
-      "id": 19,
-      "name": "Bedside lamp right",
+      "id": 21,
+      "name": "Push button 1",
+      "entity_type": "virtual"
+    },
+    {
+      "id": 25,
+      "name": "Bedside lamp",
       "area": "Bedroom",
       "entity_type": "light",
       "dimmer_profile": "hysteresis",
@@ -28,17 +33,11 @@
       "min_dim": 9
     },
     {
-      "id": 20,
-      "name": "Living room lighting",
+      "id": 29,
+      "name": "Dining beam",
       "area": "Living room",
       "entity_type": "light",
       "dimmer_profile": "standard"
-    },
-    {
-      "id": 50,
-      "name": "Virtual Switch 1",
-      "area": "Home",
-      "entity_type": "virtual"
     }
   ]
 }
