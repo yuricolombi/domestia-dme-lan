@@ -1,6 +1,10 @@
 {
   "domain": "domestia_dme",
   "name": "Domestia DME-LAN",
+  "categories": [
+    "lighting",
+    "plugs_switches"
+  ],
   "codeowners": [
     "@yuricolombi"
   ],
@@ -12,5 +16,5 @@
   "issue_tracker": "https://github.com/yuricolombi/domestia-dme-lan/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.3.2"
+  "version": "0.3.3"
 }
