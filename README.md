@@ -1,14 +1,13 @@
-## Firmware version
-This integration has been tested with the 4.20 firmware verson of DME-LAN.
-
 # Custom Home Assistant integration for **Domestia DME-LAN** controllers over local TCP
-# Domestia DME-LAN for Home Assistant
 
 Custom Home Assistant integration for **Domestia DME-LAN** controllers over local TCP
 (port `52001`). It is based on the (limited) public Domestia documentation, and on
 measurements made on a real installation. It only manages **lights** (including
 dimmers) and **outlets**, plus **virtual outputs** used to detect wall push buttons.
 Shutters, thermostats and RGB outputs are not supported.
+
+## Firmware version
+This integration has been tested with the 4.20 firmware verson of DME-LAN.
 
 ## Features
 
@@ -128,6 +127,8 @@ A press is detected within `poll_interval` (default 0.3 s); the controller does 
 push events by itself, so polling is required. If the output is already in the
 "pressed" state when Home Assistant starts (button pressed while it was down), it is
 reported in that state: re-arm it manually or from a start-up automation.
+
+A press detection could be used for other purposes than the light management (e.g. stopping an alarm).
 
 ## Protocol notes (verified on hardware)
 
