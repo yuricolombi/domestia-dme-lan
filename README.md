@@ -1,7 +1,7 @@
-## !! Firmware version !!
+## Firmware version
 This integration has been tested with the 4.20 firmware verson of DME-LAN.
 
-Custom Home Assistant integration for **Domestia DME-LAN** controllers over local TCP
+# Custom Home Assistant integration for **Domestia DME-LAN** controllers over local TCP
 # Domestia DME-LAN for Home Assistant
 
 Custom Home Assistant integration for **Domestia DME-LAN** controllers over local TCP
