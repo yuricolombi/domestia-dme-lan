@@ -1,4 +1,4 @@
-# domestia DME-LAN
+# Domestia DME-LAN
 
 Custom Home Assistant integration for **Domestia DME-LAN** controllers over local TCP
 (port `52001`). It is based on the (limited) public Domestia documentation, and on
