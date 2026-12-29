@@ -1,4 +1,4 @@
-# Custom Home Assistant integration for **Domestia DME-LAN** controllers over local TCP
+# domestia DME-LAN
 
 Custom Home Assistant integration for **Domestia DME-LAN** controllers over local TCP
 (port `52001`). It is based on the (limited) public Domestia documentation, and on
@@ -7,7 +7,9 @@ dimmers) and **outlets**, plus **virtual outputs** used to detect wall push butt
 Shutters, thermostats and RGB outputs are not supported.
 
 ## Firmware version
-This integration has been tested with the 4.20 firmware verson of DME-LAN.
+
+This integration has been developed and tested with version 4.20 of the DME-LAN
+firmware. Other versions have not been tested.
 
 ## Features
 
@@ -26,22 +28,47 @@ This integration has been tested with the 4.20 firmware verson of DME-LAN.
 
 ## Installation
 
-1. Copy `custom_components/domestia_dme` into `<config>/custom_components/`
-   (or add this repository to HACS as a custom repository).
-2. Copy `domestia_dme.example.json` to `<config>/domestia_dme.json` and edit it
-   (see below). Use Domestia Home Manager to check the output numbers.
-3. Restart Home Assistant, then create the integration in one of two ways:
-   - add this line to `configuration.yaml` and restart again: the integration entry is
-     then created automatically (the line can be removed afterwards);
-   - or go to **Settings > Devices & services > Add integration > Domestia DME-LAN**.
+### 1. Install the integration
 
-The configuration file is searched in this order: `<config>/domestia_dme.json`,
-`<config>/config.json`, then the integration folder. Prefer the first one: a file
-placed inside the integration folder is overwritten by updates.
+**With HACS / the Marketplace (recommended)**
+
+1. In Home Assistant, open **HACS** (or **Settings > Marketplace** on Home Assistant
+   2026.11 and later).
+2. Search for **Domestia DME-LAN** and install it.
+3. Restart Home Assistant.
+
+**Manually**
+
+Copy `custom_components/domestia_dme` into `<config>/custom_components/`, then restart
+Home Assistant.
+
+### 2. Create the configuration file
+
+A HACS install only puts the `custom_components/domestia_dme` folder on your system,
+so the example configuration file is not copied. Download it from the repository:
+[`domestia_dme.example.json`](https://github.com/yuricolombi/domestia-dme-lan/blob/main/domestia_dme.example.json)
+(use the **Raw** or **Download** button), save it as `<config>/domestia_dme.json`, and
+edit it (see below). Use Domestia Home Manager to check the output numbers.
+
+If you installed manually from a clone of the repository, simply copy
+`domestia_dme.example.json` to `<config>/domestia_dme.json`.
+
+### 3. Create the integration entry
+
+Restart Home Assistant if you changed files, then create the integration in one of two
+ways:
+
+- add this line to `configuration.yaml` and restart again: the integration entry is
+  then created automatically (the line can be removed afterwards);
+- or go to **Settings > Devices & services > Add integration > Domestia DME-LAN**.
 
 ```yaml
 domestia_dme:
 ```
+
+The configuration file is searched in this order: `<config>/domestia_dme.json`,
+`<config>/config.json`, then the integration folder. Prefer the first one: a file
+placed inside the integration folder is overwritten by updates.
 
 ### After editing `domestia_dme.json`
 
@@ -128,7 +155,9 @@ push events by itself, so polling is required. If the output is already in the
 "pressed" state when Home Assistant starts (button pressed while it was down), it is
 reported in that state: re-arm it manually or from a start-up automation.
 
-A press detection could be used for other purposes than the light management (e.g. stopping an alarm).
+A press detection could be used for other purposes than the Domestia light management,
+e.g. turning on/off a television, turning on/stopping an alarm, turning on/off lights
+not managed by Domestia, etc...
 
 ## Protocol notes (verified on hardware)
 
