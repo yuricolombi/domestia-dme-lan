@@ -33,7 +33,7 @@ Les autres versions n’ont pas été testées.
 
 ### 1. Installer l’intégration
 
-**Avec HACS / le Marketplace (recommandé)**
+**Avec la Marketplace/HACS (recommandé)**
 
 1. Dans Home Assistant, ouvrez **Paramètres > Marketplace** (ou **HACS** pour les versions
    antérieures à Home Assistant 2026.11).
@@ -52,7 +52,7 @@ sur votre système ; le fichier de configuration d’exemple n’est donc pas co
 Téléchargez-le depuis le dépôt :
 [`domestia_dme.example.json`](https://github.com/yuricolombi/domestia-dme-lan/blob/main/domestia_dme.example.json)
 (utilisez le bouton **Raw** ou **Download**), enregistrez-le sous
-`<config>/domestia_dme.json`, puis modifiez-le (voir ci-dessous). Utilisez Domestia
+`<config>/domestia_dme.json`, puis modifiez-le. Utilisez Domestia
 Home Manager pour vérifier les numéros de sorties.
 
 Si vous avez effectué une installation manuelle à partir d’un clone du dépôt, copiez
@@ -65,8 +65,10 @@ de l’une des deux façons suivantes :
 
 - ajoutez cette ligne dans `configuration.yaml` et redémarrez de nouveau : l’entrée
   d’intégration est alors créée automatiquement (la ligne peut ensuite être retirée) ;
+
+  ```yaml
+  domestia_dme:
+  ```
+
 - ou allez dans **Paramètres > Appareils et services > Ajouter une intégration >
   Domestia DME-LAN**.
-
-```yaml
-domestia_dme:
